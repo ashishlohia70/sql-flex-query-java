@@ -79,14 +79,14 @@ Maven:
 <dependency>
   <groupId>io.github.ashishlohia70</groupId>
   <artifactId>sql-flex-query</artifactId>
-  <version>1.0.0</version>
+  <version>1.1.0</version>
 </dependency>
 ```
 
 Gradle:
 
 ```kotlin
-implementation("io.github.ashishlohia70:sql-flex-query:1.0.0")
+implementation("io.github.ashishlohia70:sql-flex-query:1.1.0")
 ```
 
 On the module path its module name is `io.github.ashishlohia70.sqlflexquery`.
