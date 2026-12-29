@@ -506,7 +506,11 @@ public final class QueryBuilder {
      * sort doesn't include it, and the query is sorted or paginated.
      */
     List<Sort> orderTerms() {
-        boolean paginated = cursor != null || (page > 0 && size > 0);
+        return orderTerms(cursor != null || (page > 0 && size > 0));
+    }
+
+    /** As {@link #orderTerms()}, for a query that is or isn't paginated (request queries always are). */
+    List<Sort> orderTerms(boolean paginated) {
         if (tieBreaker == null || (sortBy.isEmpty() && !paginated)
                 || sortBy.stream().anyMatch(s -> s.key().equals(tieBreaker))) {
             return Collections.unmodifiableList(sortBy);

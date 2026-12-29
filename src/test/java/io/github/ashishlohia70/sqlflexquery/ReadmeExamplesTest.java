@@ -61,6 +61,39 @@ class ReadmeExamplesTest {
                 + "\"hasNextPage\":false,\"hasPreviousPage\":true}", new ObjectMapper().writeValueAsString(page));
     }
 
+    // "Tell the front end what it may ask for". The README orders some fields for reading, so this
+    // compares JSON trees (field order ignored, everything else exact).
+    @Test
+    void usersDescriptionJson() throws Exception {
+        ObjectMapper json = new ObjectMapper();
+        assertEquals(json.readTree("""
+                {
+                  "keys": [
+                    {"key": "createdAt", "type": "TIMESTAMP", "sortable": true, "nullable": false,
+                     "operations": ["EQ", "NEQ", "GT", "LT", "GTE", "LTE", "IN", "NULL", "NOT_NULL", "BETWEEN"]},
+                    {"key": "department", "type": null, "sortable": true, "nullable": false,
+                     "operations": ["EQ", "NEQ", "GT", "LT", "GTE", "LTE", "IN", "NULL", "NOT_NULL", "BETWEEN", "CONTAINS", "STARTS_WITH", "ENDS_WITH"]},
+                    {"key": "email", "type": null, "sortable": true, "nullable": false,
+                     "operations": ["EQ", "NEQ", "GT", "LT", "GTE", "LTE", "IN", "NULL", "NOT_NULL", "BETWEEN", "CONTAINS", "STARTS_WITH", "ENDS_WITH"]},
+                    {"key": "id", "type": "LONG", "sortable": true, "nullable": false,
+                     "operations": ["EQ", "NEQ", "GT", "LT", "GTE", "LTE", "IN", "NULL", "NOT_NULL", "BETWEEN"]},
+                    {"key": "name", "type": null, "sortable": true, "nullable": false,
+                     "operations": ["EQ", "NEQ", "GT", "LT", "GTE", "LTE", "IN", "NULL", "NOT_NULL", "BETWEEN", "CONTAINS", "STARTS_WITH", "ENDS_WITH"]},
+                    {"key": "status", "type": null, "sortable": true, "nullable": false,
+                     "operations": ["EQ", "NEQ", "GT", "LT", "GTE", "LTE", "IN", "NULL", "NOT_NULL", "BETWEEN", "CONTAINS", "STARTS_WITH", "ENDS_WITH"]}
+                  ],
+                  "selectable": true,
+                  "select": ["id", "name", "email", "department", "status", "createdAt"],
+                  "orderBy": [{"key": "createdAt", "direction": "DESC"}],
+                  "tieBreaker": "id",
+                  "paging": "OFFSET",
+                  "size": 20,
+                  "limits": {"defaultPageSize": 20, "maxPageSize": 100, "maxConditions": 20, "maxListValues": 100,
+                             "maxSortTerms": 5, "maxOffset": 10000}
+                }
+                """), json.readTree(json.writeValueAsString(FrameworkIntegrationTest.USERS.describe())));
+    }
+
     // ---- "Next to Hibernate and Spring Data JPA" ------------------------------------------------
 
     @Test

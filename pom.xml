@@ -6,7 +6,7 @@
 
   <groupId>io.github.ashishlohia70</groupId>
   <artifactId>sql-flex-query</artifactId>
-  <version>1.0.0</version>
+  <version>1.1.0-SNAPSHOT</version>
   <packaging>jar</packaging>
 
   <name>sql-flex-query</name>

@@ -100,6 +100,27 @@ public final class QueryDefinition {
         return RequestBinder.bind(newQuery(), parsed.request(), parsed.paths(), parsed.problems());
     }
 
+    /**
+     * What a {@link QueryRequest} may ask of this definition: the keys it can name, each key's
+     * value type, operations and sorting, the default select list and sort, pagination and limits.
+     * Serve it to a front end to build filter and sort controls, or use it to document an endpoint.
+     * It names only what requests can use: hidden keys, SQL expressions and the definition's own
+     * conditions never appear.
+     *
+     * <pre>
+     * &#64;GetMapping("/api/users/query")
+     * QueryDescription usersQuery() {
+     *     return USERS.describe();
+     * }
+     * </pre>
+     *
+     * @throws IllegalStateException if the column mapper has no keys a request could use
+     * @since 1.1.0
+     */
+    public QueryDescription describe() {
+        return QueryDescription.of(snapshot);
+    }
+
     /** The dialect this definition writes. */
     public Dialect dialect() {
         return snapshot.dialect();

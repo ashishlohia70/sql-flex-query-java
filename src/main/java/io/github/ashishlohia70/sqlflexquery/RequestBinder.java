@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -39,8 +40,7 @@ final class RequestBinder {
     private RequestBinder(QueryBuilder q, RequestPaths paths) {
         this.q = q;
         this.paths = paths;
-        Set<String> keys = new LinkedHashSet<>(q.columnMapper().keySet());
-        keys.removeAll(q.hiddenKeys());
+        Set<String> keys = allowedKeys(q);
         if (keys.isEmpty()) {
             throw new IllegalStateException("newQuery(request) needs a column mapper: its keys, except hidden ones,"
                     + " are what a request may select, filter and sort on.");
@@ -78,7 +78,7 @@ final class RequestBinder {
 
         if (!select.isEmpty()) {
             q.select(select);
-        } else if (q.selectColumns().isEmpty() && hasSelectMarker()) {
+        } else if (q.selectColumns().isEmpty() && hasSelectMarker(q)) {
             q.select(new ArrayList<>(allowed));
         }
         q.textSearch(textSearch).where(where).having(having).orderBy(sorts);
@@ -93,7 +93,7 @@ final class RequestBinder {
      * the request's select list leaves them out.
      */
     private void selectSortKeys() {
-        if (q.cursor() == null || q.selectColumns().isEmpty() || !hasSelectMarker()) {
+        if (q.cursor() == null || q.selectColumns().isEmpty() || !hasSelectMarker(q)) {
             return;
         }
         List<String> columns = new ArrayList<>(q.selectColumns());
@@ -130,14 +130,10 @@ final class RequestBinder {
                 result.add(key);
             }
         }
-        if (!result.isEmpty() && !hasSelectMarker()) {
+        if (!result.isEmpty() && !hasSelectMarker(q)) {
             problem(paths.field("select"), "this query's select list is fixed");
         }
         return result;
-    }
-
-    private boolean hasSelectMarker() {
-        return q.baseQuery().contains(QueryBuilder.SELECT_COLUMNS);
     }
 
     /** Whether {@code key} is an allowed key; records a problem if not. */
@@ -321,7 +317,7 @@ final class RequestBinder {
                 problem(keyPath, "duplicate key " + echo(term.key()));
                 continue;
             }
-            if (!q.sortableKeys().isEmpty() && !q.sortableKeys().contains(term.key())) {
+            if (!sortable(q, term.key())) {
                 problem(keyPath, "can't sort on " + echo(term.key()));
                 continue;
             }
@@ -355,19 +351,12 @@ final class RequestBinder {
             problem("size", "must be between 1 and " + limits.maxPageSize());
         }
         if (r.page() != null && r.page() > 1 && sizeOk && !(after || before)) {
-            long size = pageSize(r);
+            long size = pageSize(q, r.size());
             if ((r.page() - 1L) * size > limits.maxOffset()) {
                 problem("page", "must be at most " + (limits.maxOffset() / size + 1) + " with size " + size
                         + " (at most " + limits.maxOffset() + " rows can be skipped)");
             }
         }
-    }
-
-    /** The page size the query will use: the request's, the definition's, or the default. */
-    private int pageSize(QueryRequest r) {
-        return r.size() != null ? r.size()
-                : q.size() > 0 ? (int) Math.min(q.size(), Integer.MAX_VALUE)
-                : limits.defaultPageSize();
     }
 
     /**
@@ -376,7 +365,7 @@ final class RequestBinder {
      * query is always paginated: with no size anywhere, {@link RequestLimits#defaultPageSize()}.
      */
     private void paginate(QueryRequest r) {
-        int size = pageSize(r);
+        int size = pageSize(q, r.size());
         if (present(r.after()) || present(r.before())) {
             q.cursorPaginate(size, Cursor.of(present(r.after()) ? r.after() : null,
                     present(r.before()) ? r.before() : null));
@@ -400,6 +389,51 @@ final class RequestBinder {
             String path = present(r.before()) ? "before" : present(r.after()) ? "after" : paths.field("orderBy");
             problem(path, e.getMessage());
         }
+    }
+
+    // ---- the rules, shared with QueryDescription ----------------------------------------------
+    // QueryDefinition.describe() reports these to clients, so a rule changed here changes the
+    // description too. A rule added elsewhere in this class must be added here and to
+    // QueryDescription; QueryDescriptionTest checks that the two agree.
+
+    /** The keys a request may name: the column mapper's, except hidden ones, in mapper order. */
+    static Set<String> allowedKeys(QueryBuilder q) {
+        Set<String> keys = new LinkedHashSet<>(q.columnMapper().keySet());
+        keys.removeAll(q.hiddenKeys());
+        return keys;
+    }
+
+    /** The operations {@link #condition} accepts on an allowed key, in declaration order. */
+    static Set<Operation> operations(QueryBuilder q, String key) {
+        Set<Operation> ops = EnumSet.allOf(Operation.class);
+        ops.remove(Operation.LIKE);
+        ops.remove(Operation.NOT_LIKE);
+        Set<Operation> filterable = q.filterOperations().get(key);
+        if (filterable != null) {
+            ops.retainAll(filterable);
+        }
+        ValueType type = q.valueTypes().get(key);
+        if (type != null && type != ValueType.STRING) {
+            ops.removeIf(Operation::matchesText);
+        }
+        return ops;
+    }
+
+    /** Whether {@link #sorts} accepts an allowed key (cursor pages also refuse nullable keys). */
+    static boolean sortable(QueryBuilder q, String key) {
+        return q.sortableKeys().isEmpty() || q.sortableKeys().contains(key);
+    }
+
+    /** Whether a request may send a select list: the template has the marker. */
+    static boolean hasSelectMarker(QueryBuilder q) {
+        return q.baseQuery().contains(QueryBuilder.SELECT_COLUMNS);
+    }
+
+    /** The page size the query will use: the request's, the definition's, or the default. */
+    static int pageSize(QueryBuilder q, Integer requested) {
+        return requested != null ? requested
+                : q.size() > 0 ? (int) Math.min(q.size(), Integer.MAX_VALUE)
+                : q.requestLimits().defaultPageSize();
     }
 
     // ---- helpers ----------------------------------------------------------------------------

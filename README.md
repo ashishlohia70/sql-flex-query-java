@@ -45,7 +45,7 @@ sql-flex-query takes a different route. **You keep writing plain SQL** and mark 
 | --- | --- |
 | **Your SQL stays yours** | Joins, CTEs, subqueries, window functions, vendor features: if your database runs it, it can be a template. No entity model required. |
 | **Built for data tables** | Search box, filters, sorting, offset or cursor pagination and the total count, from one call. A tie-breaker key keeps pages stable, so no row repeats or goes missing between pages. |
-| **Request to query, safely** | Turn URL parameters or a JSON body into a validated query, GraphQL-style. Clients can only use the keys you allow, and only the way you allow (sortable keys, operations per key, page depth), and every mistake is reported in one 400 response. |
+| **Request to query, safely** | Turn URL parameters or a JSON body into a validated query, GraphQL-style. Clients can only use the keys you allow, and only the way you allow (sortable keys, operations per key, page depth), and every mistake is reported in one 400 response. `describe()` gives the front end the same rules, so its controls offer only what the server accepts. |
 | **Safe by design** | Values are always bound, never concatenated. Keys are quoted or mapped, user text in `CONTAINS` is escaped, and a missing marker fails loudly instead of dropping a tenant filter. |
 | **Seven databases** | PostgreSQL, MySQL, SQLite, SQL Server, Oracle, CockroachDB and Snowflake. Change one string, or detect the database from your `DataSource`. |
 | **Fits your stack** | Plain JDBC, Spring `JdbcTemplate` / `JdbcClient` / `NamedParameterJdbcTemplate`, Hibernate and JPA native queries, Spring Data JPA repositories, R2DBC. |
@@ -263,6 +263,53 @@ sort: unknown key "tenantId"
 ```
 
 The client can't reach `salary` (not mapped) or `tenantId` (hidden): not to select, filter or sort, and not to probe values. Prefer a JSON body? `@RequestBody QueryRequest request` and `USERS.newQuery(request)` accept the same query as JSON. The [request input reference](#request-input-reference) lists the syntax and the rules.
+
+#### Tell the front end what it may ask for
+
+The front end shouldn't have to guess which columns sort or which filters a column takes, and it shouldn't keep its own copy of those rules. Serve the definition's own description:
+
+```java
+@GetMapping("/api/users/query")
+QueryDescription usersQuery() {
+    return USERS.describe();
+}
+```
+
+```json
+{
+  "keys": [
+    {"key": "createdAt", "type": "TIMESTAMP", "sortable": true, "nullable": false,
+     "operations": ["EQ", "NEQ", "GT", "LT", "GTE", "LTE", "IN", "NULL", "NOT_NULL", "BETWEEN"]},
+    {"key": "department", "type": null, "sortable": true, "nullable": false,
+     "operations": ["EQ", "NEQ", "GT", "LT", "GTE", "LTE", "IN", "NULL", "NOT_NULL", "BETWEEN", "CONTAINS", "STARTS_WITH", "ENDS_WITH"]},
+    {"key": "email", "type": null, "sortable": true, "nullable": false,
+     "operations": ["EQ", "NEQ", "GT", "LT", "GTE", "LTE", "IN", "NULL", "NOT_NULL", "BETWEEN", "CONTAINS", "STARTS_WITH", "ENDS_WITH"]},
+    {"key": "id", "type": "LONG", "sortable": true, "nullable": false,
+     "operations": ["EQ", "NEQ", "GT", "LT", "GTE", "LTE", "IN", "NULL", "NOT_NULL", "BETWEEN"]},
+    {"key": "name", "type": null, "sortable": true, "nullable": false,
+     "operations": ["EQ", "NEQ", "GT", "LT", "GTE", "LTE", "IN", "NULL", "NOT_NULL", "BETWEEN", "CONTAINS", "STARTS_WITH", "ENDS_WITH"]},
+    {"key": "status", "type": null, "sortable": true, "nullable": false,
+     "operations": ["EQ", "NEQ", "GT", "LT", "GTE", "LTE", "IN", "NULL", "NOT_NULL", "BETWEEN", "CONTAINS", "STARTS_WITH", "ENDS_WITH"]}
+  ],
+  "selectable": true,
+  "select": ["id", "name", "email", "department", "status", "createdAt"],
+  "orderBy": [{"key": "createdAt", "direction": "DESC"}],
+  "tieBreaker": "id",
+  "paging": "OFFSET",
+  "size": 20,
+  "limits": {"defaultPageSize": 20, "maxPageSize": 100, "maxConditions": 20, "maxListValues": 100,
+             "maxSortTerms": 5, "maxOffset": 10000}
+}
+```
+
+Each key lists what a request may do with it:
+- `operations`: what its filters accept. The text matches appear only on text keys, and `search[key]` needs `CONTAINS`.
+- `type`: what values are converted to. `null` means a value binds as sent.
+- `sortable` and `nullable`: these follow the [per-key rules](#per-key-rules).
+
+The rest gives the defaults (columns, sort, page size) and the limits. If `tieBreaker` is set, `after` / `before` cursor pages work too. Operation names work as they are in URLs (`filter[name][STARTS_WITH]=ann`) as well as in JSON.
+
+A front end can build its filter menus, sortable headers and column picker from this. API documentation can come from the same source. `tenantId`, the SQL expressions and the definition's fixed conditions never appear: the description names only what a request can use, so it's safe to serve.
 
 ### Next to Hibernate and Spring Data JPA
 
@@ -954,6 +1001,8 @@ sort: "shippedAt" can be null, so cursor pages can't sort on it
 page: must be at most 501 with size 20 (at most 10000 rows can be skipped)
 ```
 
+[`describe()`](#tell-the-front-end-what-it-may-ask-for) reports the same rules per key (`sortable`, `operations`, `nullable`), so a front end can leave out the controls the server would refuse.
+
 ### JSON columns in depth
 
 For `jsonText("c", "a", "b", 0)` / `jsonNumber(...)`:
@@ -1066,7 +1115,7 @@ A registered name takes precedence over a built-in one, so `register("mysql", ..
 | INSERT / UPDATE values        | keys (quoted and escaped, or mapped)                                           |
 |                               | column mapper values, JSON column expressions, templates (yours: never client input) |
 
-- Client requests can only use mapped, non-hidden keys, and `LIKE` patterns from clients are refused in favor of escaped text matches.
+- Client requests can only use mapped, non-hidden keys, and `LIKE` patterns from clients are refused in favor of escaped text matches. `describe()` names only those keys, never hidden ones, SQL expressions or the definition's fixed conditions.
 - A missing marker throws instead of dropping a clause, and `UPDATE` / `DELETE` without conditions throw unless you call `allRows()`.
 - Cursor tokens are readable by clients, but only sort keys are read from them, their values are converted with the keys' `valueTypes`, and they are always bound.
 - A malformed client value is a 400, not a database error, for every key with a `valueTypes` type; `requireValueTypes()` makes sure every key has one.
