@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      databases:
+        description: "Databases for the integration job (any of: postgres cockroach mysql mssql oracle)"
+        default: postgres
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  MAVEN_ARGS: -B -ntp
+
+jobs:
+  test:
+    name: Tests on Java ${{ matrix.java }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        java: ["17", "21", "25"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+          cache: maven
+      - name: Unit tests, SQLite and H2
+        run: mvn verify
+
+  integration:
+    name: Integration (${{ inputs.databases || 'postgres' }})
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: DatabaseIntegrationTest on real databases in Docker
+        env:
+          DATABASES: ${{ inputs.databases || 'postgres' }}
+        # The script checks each name, so DATABASES is split on purpose.
+        run: bash scripts/run-integration.sh $DATABASES
